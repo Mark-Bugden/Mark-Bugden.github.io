@@ -18,6 +18,10 @@
 // pictures need beyond the portrait's dots fade in from the curves. Back at the top, the portrait is
 // as it is without the sequence.
 //
+// A picture lights up while the pointer is over it or its card, or the card's link is focused: its
+// detail (js/project-shapes.js) turns --accent-2, grows to at least 3px, and slows to a quarter of its
+// speed.
+//
 // With prefers-reduced-motion there are no tracers, and the loop runs only while the band is on screen.
 import { COUNT, tone, shapes, scatter } from './project-shapes.js';
 
@@ -74,7 +78,7 @@ import { COUNT, tone, shapes, scatter } from './project-shapes.js';
   // has moved from its place in the portrait (its tail moves with it).
   var X, Y, Z, dx, dy;
 
-  var colours = { fg: [232, 236, 242], accent: [246, 190, 85], muted: [154, 166, 184], curve: [82, 97, 120] };
+  var colours = { fg: [232, 236, 242], accent: [246, 190, 85], accent2: [193, 60, 54], muted: [154, 166, 184], curve: [82, 97, 120] };
   var visible = false, frameId = 0, last = 0;
 
   // The scroll sequence: the track the visitor scrolls through, the stage pinned in it, and one step
@@ -99,10 +103,15 @@ import { COUNT, tone, shapes, scatter } from './project-shapes.js';
   var shown = { intro: 1, heading: 0, footer: 0 };
   var headerHeight = 0;
   var clock = 0;            // seconds of animation in the pictures
+  var slowClock = 0;        // the same for the pictures' details, which slow down while lit
+  var SLOW = 0.25;          // a lit detail's speed, as a share of the rest
+  var LIT_SIZE = 3;         // the smallest a lit detail's particles are drawn, in CSS pixels
   var area = { cx: 0, cy: 0, w: 1, h: 1 };    // the space for the picture beside the card
   var at = [0, 0, 0], to = [0, 0, 0];
   var rounded = typeof ctx.roundRect === 'function';
   var css = {};             // the colours as CSS strings, for the pictures' overlays
+  var pointer = null;       // where a mouse is on the stage, if it is over it
+  var hovered = 0;          // how lit the picture showing is, from 0 to 1, over FADE
 
   function sx(qv) { return left + unit * VIEW_W * (qv + 3 * Math.PI) / (6 * Math.PI); }
   function sy(pv) { return bandTop + unit * (MID - SCALE * pv); }
@@ -288,6 +297,41 @@ import { COUNT, tone, shapes, scatter } from './project-shapes.js';
   function mix(a, b, t) { return rgb(mixed(a, b, t)); }
   function tones() { return [colours.accent, colours.muted, colours.curve]; }
 
+  // A picture's detail, drawn over it in --accent-2 at the given opacity. Its particles grow with it to
+  // at least LIT_SIZE.
+  function detail(shape, alpha) {
+    if (!shape.detail || alpha <= 0) return;
+    ctx.globalAlpha = alpha;
+    ctx.fillStyle = rgb(colours.accent2);
+    ctx.beginPath();
+    for (var k = 0; k !== shape.detail.length; k++) {
+      var z = Z[k] + Math.max(0, LIT_SIZE - Z[k]) * alpha;
+      if (shape.detail[k]) ctx.rect(X[k] - z / 2, Y[k] - z / 2, z, z);
+    }
+    ctx.fill();
+    ctx.globalAlpha = 1;
+  }
+
+  // The time to place particle k at in a shape: its detail keeps its own, slower clock.
+  function when(shape, k) { return shape.detail && shape.detail[k] ? slowClock : clock; }
+
+  // Whether the picture showing is lit: the pointer is over its card, or within 16px of the box round
+  // its particles, or the card's link is focused.
+  function pictureHovered() {
+    if (!on || !active || !X) return false;
+    var item = steps[active - 1].item;
+    if (item.matches(':hover') || item.querySelector(':focus-visible')) return true;
+    if (!pointer) return false;
+    var x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+    for (var k = 0; k !== X.length; k++) {
+      if (X[k] < x0) x0 = X[k];
+      if (X[k] > x1) x1 = X[k];
+      if (Y[k] < y0) y0 = Y[k];
+      if (Y[k] > y1) y1 = Y[k];
+    }
+    return pointer.x >= x0 - 16 && pointer.x <= x1 + 16 && pointer.y >= y0 - 16 && pointer.y <= y1 + 16;
+  }
+
   // Each tail is drawn as segments that fade towards its end; segment j of every dot in a group is one
   // path, so a frame is a few dozen strokes, however many dots there are.
   // e is how far the dots have gone towards the first picture. At 0 they are the portrait's; as e grows,
@@ -391,7 +435,7 @@ import { COUNT, tone, shapes, scatter } from './project-shapes.js';
     shape = steps[0].shape;
     if (e) {
       for (k = 0; k !== count; k++) {
-        shape.at(k, clock, area, to);
+        shape.at(k, when(shape, k), area, to);
         x = sx(q[k]);
         y = sy(p[k]);
         dx[k] = (to[0] - x) * e;
@@ -401,7 +445,7 @@ import { COUNT, tone, shapes, scatter } from './project-shapes.js';
         Z[k] = 3.2 + (to[2] - 3.2) * e;
       }
       for (k = 0; k !== extra; k++) {
-        shape.at(count + k, clock, area, to);
+        shape.at(count + k, when(shape, count + k), area, to);
         x = sx(xq[k]);
         y = sy(xp[k]);
         X[count + k] = x + (to[0] - x) * e;
@@ -413,6 +457,7 @@ import { COUNT, tone, shapes, scatter } from './project-shapes.js';
       dy.fill(0);
     }
     drawDots(e);
+    if (e) detail(shape, hovered * e);
     mask(e);
     if (shape.overlay && e) shape.overlay(ctx, area, e * e, css);
   }
@@ -423,8 +468,8 @@ import { COUNT, tone, shapes, scatter } from './project-shapes.js';
     if (from.overlay && e < 1) from.overlay(ctx, area, (1 - e) * (1 - e), css);
     if (into.overlay && e > 0) into.overlay(ctx, area, e * e, css);
     for (var k = 0; k !== X.length; k++) {
-      if (e < 1) from.at(k, clock, area, at);
-      if (e > 0) into.at(k, clock, area, to);
+      if (e < 1) from.at(k, when(from, k), area, at);
+      if (e > 0) into.at(k, when(into, k), area, to);
       if (e === 0) { X[k] = at[0]; Y[k] = at[1]; Z[k] = at[2]; continue; }
       if (e === 1) { X[k] = to[0]; Y[k] = to[1]; Z[k] = to[2]; continue; }
       X[k] = at[0] + (to[0] - at[0]) * e;
@@ -433,6 +478,8 @@ import { COUNT, tone, shapes, scatter } from './project-shapes.js';
     }
     ctx.globalAlpha = 1;
     squares(allTones, 0, colours.fg, 1);
+    detail(from, hovered * (1 - e));
+    detail(into, hovered * e);
   }
 
   // e is how far the dots have gone from the portrait. --intro is how much of the first figure shows
@@ -463,6 +510,8 @@ import { COUNT, tone, shapes, scatter } from './project-shapes.js';
     if (!on) advance(dt, false);
     else if (progress * steps.length < 1 - HOLD) advance(dt, true);
     clock += dt;
+    slowClock += dt * (1 - (1 - SLOW) * hovered);
+    hovered = pictureHovered() ? Math.min(1, hovered + dt / FADE) : Math.max(0, hovered - dt / FADE);
     draw();
     frameId = requestAnimationFrame(frame);
   }
@@ -584,6 +633,7 @@ import { COUNT, tone, shapes, scatter } from './project-shapes.js';
   function readColours() {
     colours.fg = token('--fg');
     colours.accent = token('--accent');
+    colours.accent2 = token('--accent-2');
     colours.muted = token('--muted');
     colours.curve = token('--curve');
     css.muted = rgb(colours.muted);
@@ -627,5 +677,11 @@ import { COUNT, tone, shapes, scatter } from './project-shapes.js';
     footer.addEventListener('focusin', function () {
       if (on && shown.footer < 1) jumpTo(steps.length * STEP + FOOTER);
     });
+    // The stage is pinned while the sequence runs, so a point on it stays put as the visitor scrolls.
+    stage.addEventListener('pointermove', function (event) {
+      var s = stage.getBoundingClientRect();
+      pointer = event.pointerType === 'touch' ? null : { x: event.clientX - s.left, y: event.clientY - s.top };
+    });
+    stage.addEventListener('pointerleave', function () { pointer = null; });
   }
 })();
