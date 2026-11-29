@@ -76,6 +76,7 @@
   --line: #2A3444;
   --curve: #526178;
   --accent: #F6BE55; /* sodium amber */
+  --accent-2: #C13C36; /* ember, the demos' contrasting highlight: marks only, never text */
 
   --font-display: "Space Grotesk", system-ui, sans-serif;
   --font-text: "Inter", system-ui, sans-serif;
@@ -94,6 +95,7 @@
   --line: #D3D9E1;
   --curve: #98A4B5;
   --accent: #2456D3; /* Cherenkov blue */
+  --accent-2: #3A8A2E; /* green, deeper than the kit's #5CA24C so the home pictures' details stand out */
 }
 
 /* Base */

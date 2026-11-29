@@ -7,6 +7,10 @@
 // its centre and size. Each particle keeps one role in every shape, chosen by rnd(k, j), so nothing
 // jumps between frames. A shape can also have an overlay(ctx, area, alpha, colour), a line drawing
 // that fades in and out with it.
+//
+// A shape's `detail` marks the few particles that light up --accent-2 and slow down while its picture
+// is hovered (js/phase-flow.js): one of the sphere's orbits, a few episodes in the heatmap, and the
+// ring round Prague.
 
 var TAU = 2 * Math.PI;
 
@@ -25,12 +29,20 @@ export function tone(k) {
   return r < 0.3 ? 0 : r < 0.72 ? 1 : 2;
 }
 
+// Which particles test(k) is true for: 1 for those, 0 for the rest.
+function select(test) {
+  var mask = new Uint8Array(COUNT);
+  for (var k = 0; k !== COUNT; k++) mask[k] = test(k) ? 1 : 0;
+  return mask;
+}
+
 // photon-orbits-5d: five tilted great circles on a sphere, with the particles going round them,
-// and the sphere's outline.
+// and the sphere's outline. Its detail is the particles on circle 1.
 var TILTS = [0.3, 1.0, 1.7, 2.3, 2.9], INCLINATIONS = [1.25, 0.9, 1.1, 0.6, 1.4];
+function circleOf(k) { return Math.floor(rnd(k, 2) * 6); }
 function sphere(k, s, area, out) {
   var R = 0.45 * Math.min(area.w, area.h);
-  var ring = Math.floor(rnd(k, 2) * 6), a = rnd(k, 1) * TAU;
+  var ring = circleOf(k), a = rnd(k, 1) * TAU;
   if (ring === 5) {
     out[0] = area.cx + R * Math.cos(a + s * 0.1);
     out[1] = area.cy + R * Math.sin(a + s * 0.1);
@@ -121,9 +133,9 @@ function heatmap(k, s, area, out) {
 }
 
 export var shapes = {
-  'photon-orbits-5d': { at: sphere },
-  'zombie-outbreak': { at: czechia, overlay: border },
-  'doctor-who-ratings': { at: heatmap }
+  'photon-orbits-5d': { at: sphere, detail: select(function (k) { return circleOf(k) === 1; }) },
+  'zombie-outbreak': { at: czechia, overlay: border, detail: select(function (k) { return rnd(k, 2) < 0.2; }) },
+  'doctor-who-ratings': { at: heatmap, detail: select(function (k) { return rnd(k, 7) < 0.003; }) }
 };
 
 // For a selected project with no picture yet: the particles spread evenly over the space.
